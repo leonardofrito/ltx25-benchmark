@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>LTX-2.5 22B Distilled — Benchmark INT8 vs W4A8 vs Q4_K_M vs Q2_K</title>
+<style>
+  :root {
+    --bg: #0b0e14;
+    --bg-elev: #121722;
+    --bg-card: #161c2a;
+    --border: #242d40;
+    --text: #e8edf7;
+    --muted: #93a1be;
+    --accent: #6ee7b7;
+    --accent-blue: #60a5fa;
+    --accent-amber: #fbbf24;
+    --accent-rose: #fb7185;
+    --c-int8: #60a5fa;
+    --c-w4a8: #34d399;
+    --c-q4: #fb7185;
+    --c-q2: #fbbf24;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    line-height: 1.5;
+  }
+  .container { max-width: 1440px; margin: 0 auto; padding: 28px 20px 64px; }
+  header {
+    background: linear-gradient(135deg, rgba(52,211,153,0.12), rgba(96,165,250,0.10) 60%, rgba(251,113,133,0.08));
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    padding: 28px 30px;
+    margin-bottom: 24px;
+  }
+  .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  .pill {
+    font-size: 12px; font-weight: 600; letter-spacing: 0.02em;
+    padding: 4px 10px; border-radius: 999px;
+    background: rgba(255,255,255,0.06); border: 1px solid var(--border); color: var(--muted);
+  }
+  .pill strong { color: var(--text); }
+  h1 { margin: 0 0 8px; font-size: clamp(24px, 3vw, 34px); letter-spacing: -0.02em; }
+  header p { margin: 0; color: var(--muted); max-width: 820px; font-size: 15px; }
+
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    gap: 14px;
+    margin-bottom: 26px;
+  }
+  .kpi {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 18px 20px;
+    position: relative;
+    overflow: hidden;
+  }
+  .kpi::before {
+    content: ""; position: absolute; top: 0; left: 0; right: 0; height: 3px;
+    background: var(--kpi-color, var(--accent-blue));
+  }
+  .kpi-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+  .kpi-name { font-weight: 700; font-size: 16px; }
+  .kpi-tag {
+    font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+    background: rgba(255,255,255,0.07); color: var(--text);
+  }
+  .kpi-val { font-size: 32px; font-weight: 800; letter-spacing: -0.03em; margin: 4px 0; }
+  .kpi-sub { font-size: 12.5px; color: var(--muted); }
+
+  section {
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 22px 24px;
+    margin-bottom: 24px;
+  }
+  .sec-head {
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+    gap: 12px; margin-bottom: 18px;
+  }
+  h2 { margin: 0; font-size: 20px; letter-spacing: -0.01em; }
+  .sec-desc { color: var(--muted); font-size: 13.5px; margin: 4px 0 0; }
+
+  /* Tabs */
+  .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+  .tab-btn {
+    background: var(--bg-card); color: var(--muted);
+    border: 1px solid var(--border); border-radius: 10px;
+    padding: 9px 14px; font-size: 13.5px; font-weight: 600;
+    cursor: pointer; transition: all 0.15s ease;
+  }
+  .tab-btn:hover { color: var(--text); border-color: #3b4966; }
+  .tab-btn.active {
+    background: #1e293b; color: #fff; border-color: var(--accent-blue);
+    box-shadow: 0 0 0 1px rgba(96,165,250,0.35);
+  }
+  .tab-mode {
+    font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 5px;
+    margin-right: 6px; text-transform: uppercase;
+    background: rgba(96,165,250,0.18); color: #93c5fd;
+  }
+  .tab-mode.i2v { background: rgba(52,211,153,0.18); color: #6ee7b7; }
+
+  /* Prompt box */
+  .prompt-panel {
+    display: grid; grid-template-columns: 1fr auto; gap: 16px; align-items: start;
+    background: var(--bg-card); border: 1px solid var(--border);
+    border-radius: 12px; padding: 14px 16px; margin-bottom: 16px;
+  }
+  .prompt-panel.with-img { grid-template-columns: 220px 1fr; }
+  .ref-thumb {
+    width: 100%; border-radius: 8px; border: 1px solid var(--border);
+    display: block; cursor: zoom-in;
+  }
+  .prompt-meta { font-size: 12px; color: var(--muted); margin-bottom: 6px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .prompt-text { font-size: 13.5px; color: #d7e0f2; margin: 0; }
+  .copy-btn {
+    background: rgba(255,255,255,0.06); color: var(--text);
+    border: 1px solid var(--border); border-radius: 8px;
+    padding: 5px 10px; font-size: 12px; cursor: pointer;
+  }
+  .copy-btn:hover { background: rgba(255,255,255,0.12); }
+
+  /* Sync player bar */
+  .sync-bar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+    background: #0f141e; border: 1px solid var(--border);
+    border-radius: 12px; padding: 10px 14px; margin-bottom: 16px;
+    position: sticky; top: 10px; z-index: 20;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+  }
+  .btn {
+    background: #1d2638; color: var(--text); border: 1px solid #303d58;
+    border-radius: 8px; padding: 7px 13px; font-size: 13px; font-weight: 600;
+    cursor: pointer; transition: 0.15s;
+  }
+  .btn:hover { background: #26324a; }
+  .btn.primary { background: #2563eb; border-color: #3b82f6; color: #fff; }
+  .btn.primary:hover { background: #1d4ed8; }
+  .scrubber-wrap { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 220px; }
+  .scrubber { flex: 1; accent-color: var(--accent-blue); cursor: pointer; }
+  .time-readout { font-variant-numeric: tabular-nums; font-size: 12.5px; color: var(--muted); min-width: 82px; text-align: right; }
+
+  /* Video 2x2 grid */
+  .video-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+  @media (max-width: 900px) {
+    .video-grid { grid-template-columns: 1fr; }
+    .prompt-panel.with-img { grid-template-columns: 1fr; }
+  }
+  .v-card {
+    background: var(--bg-card); border: 1px solid var(--border);
+    border-radius: 14px; overflow: hidden; display: flex; flex-direction: column;
+  }
+  .v-head {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    padding: 10px 14px; border-bottom: 1px solid var(--border);
+  }
+  .v-title { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14.5px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  .v-stats { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+  .time-chip {
+    font-weight: 700; font-size: 12.5px; padding: 3px 8px; border-radius: 6px;
+    background: rgba(255,255,255,0.08); color: #fff; font-variant-numeric: tabular-nums;
+  }
+  .v-wrap { position: relative; background: #000; aspect-ratio: 1280 / 704; }
+  .v-wrap video { width: 100%; height: 100%; display: block; object-fit: contain; }
+  .v-foot {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    padding: 8px 12px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted);
+  }
+  .audio-btn {
+    background: rgba(255,255,255,0.05); color: var(--muted);
+    border: 1px solid var(--border); border-radius: 7px;
+    padding: 4px 9px; font-size: 12px; font-weight: 600; cursor: pointer;
+  }
+  .audio-btn.unmuted {
+    background: rgba(52,211,153,0.18); color: #6ee7b7; border-color: #34d399;
+  }
+  .v-link { color: var(--accent-blue); text-decoration: none; font-weight: 600; }
+  .v-link:hover { text-decoration: underline; }
+
+  /* Charts */
+  .chart-bars { display: flex; flex-direction: column; gap: 14px; margin-top: 8px; }
+  .bar-group { display: grid; grid-template-columns: 110px 1fr 78px; align-items: center; gap: 12px; }
+  .bar-label { font-weight: 700; font-size: 14px; }
+  .bar-track { background: #0c1018; border: 1px solid var(--border); border-radius: 8px; height: 26px; overflow: hidden; position: relative; }
+  .bar-fill { height: 100%; border-radius: 7px; display: flex; align-items: center; padding-left: 10px; font-size: 12px; font-weight: 700; color: #081018; white-space: nowrap; transition: width 0.4s ease; }
+  .bar-num { text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; font-size: 13.5px; }
+
+  /* Tables */
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th, td { padding: 10px 12px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; }
+  th:first-child, td:first-child, th:nth-child(2), td:nth-child(2) { text-align: left; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+  tr:hover td { background: rgba(255,255,255,0.02); }
+  .best { color: var(--accent); font-weight: 700; }
+  .slow { color: var(--accent-rose); font-weight: 600; }
+
+  details summary { cursor: pointer; font-weight: 700; font-size: 15px; color: var(--text); padding: 4px 0; }
+  footer { text-align: center; color: var(--muted); font-size: 12.5px; margin-top: 28px; }
+
+  /* Lightbox for ref image */
+  .lightbox {
+    display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.88);
+    z-index: 100; align-items: center; justify-content: center; padding: 20px; cursor: zoom-out;
+  }
+  .lightbox.open { display: flex; }
+  .lightbox img { max-width: 95vw; max-height: 92vh; border-radius: 10px; border: 1px solid var(--border); }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div class="badge-row">
+      <span class="pill">Modelo: <strong>LTX-2.5 22B Distilled</strong></span>
+      <span class="pill">Resolução: <strong>1280×704 (720p 16:9) · 5s @ 24fps</strong></span>
+      <span class="pill">Pipeline: <strong>Two-Stage Distilled (8 + 3 steps)</strong></span>
+      <span class="pill">Hardware: <strong>RTX 3080 Ti 12 GB · 32 GB RAM</strong></span>
+      <span class="pill">Seeds: <strong>Idênticas nos 4 modelos</strong></span>
+    </div>
+    <h1>Benchmark LTX-2.5: INT8 vs W4A8 vs Q4_K_M vs Q2_K</h1>
+    <p>
+      Comparativo automatizado de velocidade (<strong>Cold vs Hot</strong>) e qualidade audiovisual entre
+      <strong>INT8 Oficial</strong>, <strong>W4A8</strong> e as quantizações <strong>GGUF da Unsloth (Q4_K_M e Q2_K)</strong>.
+      Antes de cada modelo a VRAM foi limpa e 1 vídeo <em>warmup (cold)</em> foi descartado antes de medir os 5 testes <em>hot</em> (3 Texto→Vídeo + 2 Imagem→Vídeo com imagens geradas no Qwen 2.1).
+    </p>
+  </header>
+
+  <div class="kpi-grid" id="kpiGrid"></div>
+
+  <section>
+    <div class="sec-head">
+      <div>
+        <h2>Comparador Sincronizado de Vídeos (4 Modelos Lado a Lado)</h2>
+        <p class="sec-desc">Use <strong>Play Todos</strong> e a barra de tempo para comparar o mesmo frame. Clique em <strong>🔊 Áudio</strong> em qualquer card para ouvir apenas aquele modelo.</p>
+      </div>
+    </div>
+
+    <div class="tabs" id="testTabs"></div>
+    <div id="promptBox"></div>
+
+    <div class="sync-bar">
+      <button class="btn primary" id="playAllBtn">▶ Play Todos</button>
+      <button class="btn" id="pauseAllBtn">⏸ Pausar</button>
+      <button class="btn" id="restartAllBtn">↺ Reiniciar</button>
+      <button class="btn" id="loopBtn">🔁 Loop: ON</button>
+      <div class="scrubber-wrap">
+        <input type="range" min="0" max="5" step="0.04" value="0" class="scrubber" id="syncScrubber" />
+        <span class="time-readout" id="timeReadout">0.00s / 5.00s</span>
+      </div>
+    </div>
+
+    <div class="video-grid" id="videoGrid"></div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <div>
+        <h2>Velocidade de Geração — Cold vs Hot</h2>
+        <p class="sec-desc">Quanto menor a barra, mais rápido o modelo gera 5 segundos de vídeo 720p com áudio sincronizado na RTX 3080 Ti (12 GB VRAM).</p>
+      </div>
+      <div class="tabs" style="margin:0" id="metricTabs">
+        <button class="tab-btn active" data-metric="hot_avg">Média Hot (5 vídeos)</button>
+        <button class="tab-btn" data-metric="cold">Warmup Cold (1º vídeo)</button>
+        <button class="tab-btn" data-metric="t2v_avg">Média Hot T2V</button>
+        <button class="tab-btn" data-metric="i2v_avg">Média Hot I2V</button>
+      </div>
+    </div>
+    <div class="chart-bars" id="chartBars"></div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <div>
+        <h2>Tabela Completa de Tempos (Segundos)</h2>
+        <p class="sec-desc">Tempos medidos de ponta a ponta (<em>wall-clock</em>). Passe o mouse nos valores para ver o tempo interno do servidor ComfyUI.</p>
+      </div>
+    </div>
+    <div class="table-wrap" id="summaryTable"></div>
+    <div class="table-wrap" style="margin-top:20px" id="detailTable"></div>
+  </section>
+
+  <section>
+    <details>
+      <summary>🔥 Ver vídeos de Warmup (Cold Start — descartados da média hot)</summary>
+      <p class="sec-desc" style="margin:10px 0 14px">Primeiro vídeo gerado logo após limpar toda a VRAM, medindo o custo real de carregamento a frio de cada quantização.</p>
+      <div class="video-grid" id="warmupGrid"></div>
+    </details>
+  </section>
+
+  <footer>
+    LTX-2.5 22B Distilled Benchmark · 1280×704 @ 24fps (5s) · Imagens I2V geradas com Qwen Image 2.1 ·
+    <a class="v-link" href="https://github.com/leonardofrito/ltx25-benchmark" target="_blank" rel="noopener">Ver repositório no GitHub</a>
+  </footer>
+</div>
+
+<div class="lightbox" id="lightbox"><img id="lightboxImg" src="" alt="Imagem de referência" /></div>
+
+<script>
+const DATA = {"config": {"width": 1280, "height": 704, "fps": 24, "duration_seconds": 5, "frames": 121, "negative_prompt": "pc game, console game, video game, cartoon, childish, ugly", "stage1_sigmas": "1.0, 0.99375, 0.9875, 0.98125, 0.975, 0.909375, 0.725, 0.421875, 0.0", "stage2_sigmas": "0.85, 0.7250, 0.4219, 0.0", "stage2_seed": 42, "sampler": "euler_ancestral", "video_cfg": 1.0, "audio_cfg": 1.0, "i2v_stage1_strength": 0.7, "i2v_stage2_strength": 1.0, "img_compression": 18, "video_vae": "ltx-2.5-video-vae-conv-bf16.safetensors", "audio_vae": "ltx-2.5-audio-vae-bf16.safetensors", "upscale_model": "ltx-2.5-latent-spatial-upscaler-x2-bf16-1.0.safetensors", "output_base_dir": "C:\\ComfyUI_windows_portable\\ComfyUI\\output\\video\\LTX 2.5"}, "models": [{"id": "INT8", "label": "LTX-2.5 22B Distilled INT8 (Oficial)", "folder": "INT8", "loader_type": "UNETLoader", "unet_name": "ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors", "clip_name": "gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors", "workflow_api": "workflows_api/ltx25_INT8.json", "transformer_gb": 20.03, "te": "Gemma 4 12B INT8 (14.32 GB)", "format": "Safetensors INT8"}, {"id": "W4A8", "label": "LTX-2.5 22B Distilled W4A8 (Não Oficial)", "folder": "W4A8", "loader_type": "UNETLoader", "unet_name": "ltx-2.5-22b-distilled-transformer-w4a8_convrot.safetensors", "clip_name": "gemma4-12b-with-proj-ltx-2.5-w4a8_convrot.safetensors", "workflow_api": "workflows_api/ltx25_W4A8.json", "transformer_gb": 11.66, "te": "Gemma 4 12B W4A8 (9.88 GB)", "format": "Safetensors W4A8"}, {"id": "Q4", "label": "LTX-2.5 22B Distilled Q4_K_M GGUF (Unsloth) + TE W4A8", "folder": "Q4", "loader_type": "UnetLoaderGGUF", "unet_name": "ltx-2.5-22b-distilled-Q4_K_M.gguf", "clip_name": "gemma4-12b-with-proj-ltx-2.5-w4a8_convrot.safetensors", "workflow_api": "workflows_api/ltx25_Q4.json", "transformer_gb": 12.65, "te": "Gemma 4 12B W4A8 (9.88 GB)", "format": "GGUF Q4_K_M (Unsloth)"}, {"id": "Q2", "label": "LTX-2.5 22B Distilled Q2_K GGUF (Unsloth) + TE W4A8", "folder": "Q2", "loader_type": "UnetLoaderGGUF", "unet_name": "ltx-2.5-22b-distilled-Q2_K.gguf", "clip_name": "gemma4-12b-with-proj-ltx-2.5-w4a8_convrot.safetensors", "workflow_api": "workflows_api/ltx25_Q2.json", "transformer_gb": 7.88, "te": "Gemma 4 12B W4A8 (9.88 GB)", "format": "GGUF Q2_K (Unsloth)"}], "warmup": {"id": "warmup_cold", "mode": "t2v", "seed": 100000, "title": "Warmup Cold Start (Descartado da comparação visual)", "prompt": "Wide cinematic documentary shot of dark ocean waves gently rolling onto a quiet black sand beach at sunrise. Warm golden morning light reflects across the wet sand and sea foam, soft ocean breeze and rhythmic crashing waves, natural 24fps film look."}, "tests": [{"id": "texto_1", "mode": "t2v", "seed": 100101, "title": "T2V 1 — Retrato + Diálogo PT-BR + Lip-Sync", "focus": "Consistência facial, pele, vapor, fala em português brasileiro e sincronia labial", "prompt": "Cinematic medium close-up of a friendly Brazilian barista in his forties standing behind a vintage brass espresso counter in a cozy café on a rainy morning, steam rising gently from a fresh cup of coffee. Wearing a dark canvas apron over a rolled-sleeve shirt, he smiles warmly, looks directly toward the camera and says naturally in Brazilian Portuguese: \"Nada melhor que um café fresquinho num dia de chuva.\" Soft rain pattering on the glass window behind him, gentle hiss of the espresso machine, warm tungsten practical lighting, shallow depth of field, natural 35mm film grain. No background music, no subtitles, no text overlays.", "rel_ref_image": ""}, {"id": "texto_2", "mode": "t2v", "seed": 100202, "title": "T2V 2 — Física, Água, Lama e Câmera Dinâmica (Rally)", "focus": "Movimento rápido, partículas de água/lama, coerência temporal sob quantização agressiva", "prompt": "Low-angle dynamic tracking shot following a weathered matte-black vintage rally car drifting hard around a wet forest hairpin turn at dusk, bright yellow headlights cutting through dense mist. Muddy water and gravel spray violently off the spinning tires in crisp airborne droplets while autumn leaves swirl in the turbulent wake. Roaring turbocharged engine, tires biting into wet gravel, loud splashing water, gritty handheld chase-camera energy, realistic cinema footage. No background music.", "rel_ref_image": ""}, {"id": "texto_3", "mode": "t2v", "seed": 100303, "title": "T2V 3 — Neon Noturno, Chuva e Reflexos (Detalhes Finos)", "focus": "Nitidez de detalhes finos, reflexos em asfalto molhado, alto contraste e ruído cromático", "prompt": "Smooth slow dolly-in shot down a narrow neon-lit Tokyo alleyway during light rain at night. A young woman in a translucent raincoat walks steadily away from the camera holding a clear plastic umbrella as raindrops slide down its edges. Vibrant magenta and cyan neon reflections shimmer across wet cobblestones, white steam rises lazily from a street grate, soft footsteps splash on puddles, gentle urban rain ambience, anamorphic lens bokeh, cinematic 24fps film grain. No background music.", "rel_ref_image": ""}, {"id": "imagem_1", "mode": "i2v", "seed": 100404, "image_filename": "ltx25_bench_imagem_1.png", "reference_image_source": "C:\\ComfyUI_windows_portable\\ComfyUI\\output\\video\\LTX 2.5\\_imagens_referencia\\imagem_1_astronauta_00001_.png", "title": "I2V 1 — Astronauta na Cúpula Orbital (Retrato Sutil)", "focus": "Fidelidade ao primeiro frame, microexpressão facial, iluminação mista azul/âmbar e movimento lento", "prompt": "Starting directly from the exact opening reference frame, preserve the astronaut's exact face, dark wavy hair, off-white and navy flight suit, cables, and spacecraft cupola interior. She slowly exhales, blinks naturally, and turns her head gently toward the curved observation window as the blue curvature of Earth and clouds drift subtly outside. Tiny dust motes float through the cabin, warm amber console lights pulse softly on the left, a faint serene smile forms on her lips. Slow cinematic push-in camera movement, subtle low-frequency spacecraft life-support hum and quiet breathing. No background music, no text overlays.", "rel_ref_image": "_imagens_referencia/imagem_1_astronauta_00001_.png"}, {"id": "imagem_2", "mode": "i2v", "seed": 100505, "image_filename": "ltx25_bench_imagem_2.png", "reference_image_source": "C:\\ComfyUI_windows_portable\\ComfyUI\\output\\video\\LTX 2.5\\_imagens_referencia\\imagem_2_coruja_mecanica_00001_.png", "title": "I2V 2 — Coruja Mecânica à Luz de Velas (Textura Metálica + Ação)", "focus": "Preservação de texturas metálicas complexas, engrenagens, partículas de poeira e animação articulada", "prompt": "Starting directly from the exact opening reference frame, preserve the ornate brass-and-copper clockwork owl, oak workbench, flickering candles, gears, and dimly lit watchmaker workshop. The mechanical owl comes to life with delicate metallic clicking sounds: its glowing amber glass eyes narrow and blink, its feathered copper head rotates smoothly to the right, and it spreads both intricate articulated metal wings wide, shaking tiny golden dust motes into the warm candlelight shafts before letting out a soft resonant mechanical hoot. Gentle subtle camera arc around the workbench, soft crackling candle flames and intricate ticking clockwork gears. No background music, no text overlays.", "rel_ref_image": "_imagens_referencia/imagem_2_coruja_mecanica_00001_.png"}], "results": [{"timestamp": "2026-11-24T18:07:49", "model_id": "INT8", "model_label": "LTX-2.5 22B Distilled INT8 (Oficial)", "test_id": "warmup_cold", "run_type": "cold_warmup", "mode": "t2v", "seed": 100000, "width": 1280, "height": 704, "fps": 24, "video_duration_s": 5, "gen_time_wall_s": 106.04, "gen_time_server_s": 105.54, "file_size_mb": 5.71, "status": "ok", "output_file": "C:\\ComfyUI_windows_portable\\ComfyUI\\output\\video\\LTX 2.5\\_warmup\\INT8_warmup_cold_5s_105.5s.mp4", "error": "", "rel_file": "_warmup/INT8_warmup_cold_5s_105.5s.mp4"}, {"timestamp": "2026-11-24T18:09:08", "model_id": "INT8", "model_label": "LTX-2.5 22B Distilled INT8 (Oficial)", "test_id": "texto_1", "run_type": "hot", "mode": "t2v", "seed": 100101, "width": 1280, "height": 704, "fps": 24, "video_duration_s": 5, "gen_time_wall_s": 79.13, "gen_time_server_s": 77.86, "file_size_mb": 2.53, "status": "ok", "output_file": "C:\\ComfyUI_windows_portable\\ComfyUI\\output\\video\\LTX 2.5\\INT8\\texto_1_5s_77.9s.mp4", "error": "", "rel_file": "INT8/texto_1_5s_77.9s.mp4"}, {"timestamp": "2026-11-24T18:10:25", "model_id": "INT8", "model_label": "LTX-2.5 22B Distilled INT8 (Oficial)", "test_id": "texto_2", "run_type": "hot", "mode": "t2v", "seed": 100202, "width": 1280, "height": 704, "fps": 24, "video_duration_s": 5, "gen_time_wall_s": 76.84, "gen_time_server_s": 76.35, "file_size_mb": 4.66, "status": "ok", "output_file": "C:\\ComfyUI_windows_portable\\ComfyUI\\output\\video\\LTX 2.5\\INT8\\texto_2_5s_76.4s.mp4", "error": "", "rel_file": "INT8/texto_2_5s_76.4s.mp4"}, {"timestamp": "2026-11-24T18:11:38", "model_id": "INT8", "model_label": "LTX-2.5 22B Distilled INT8 (Oficial)", "test_id": "texto_3", "run_type": "hot", "mode": "t2v", "seed": 100303, "width": 1280, "height": 704, "fps": 24, "video_duration_s": 5, "gen_time_wall_s": 73.09, "gen_time_server_s": 71.49, "file_size_mb": 4.6, "status": "ok", "output_file": "C:\\ComfyUI_windows_portable\\ComfyUI\\output\\video\\LTX 2.5\\INT8\\texto_3_5s_71.5s.mp4", "error": "", "rel_file": "INT8/texto_3_5s_71.5s.mp4"}, {"timestamp": "2026-11-24T18:13:09", "model_id": "INT8", "model_label": "LTX-2.5 22B Distilled INT8 (Oficial)", "test_id": "imagem_1", "run_type": "hot", "mode": "i2v", "seed": 100404, "width": 1280, "height": 704, "fps": 24, "video_duration_s": 5, "gen_time_wall_s": 90.45, "gen_time_server_s": 89.09, "file_size_mb": 2.44, "status": "ok", "output_file": "C:\\ComfyUI_windows_portable\\ComfyUI\\output\\video\\LTX 2.5\\INT8\\imagem_1_5s_89.1s.mp4", "error": "", "rel_file": "INT8/imagem_1_5s_89.1s.mp4"}, {"timestamp": "2026-11-24T18:14:31", "model_id": "INT8", "model_label": "LTX-2.5 22B Distilled INT8 (Oficial)", "test_id": "imagem_2", "run_type": "hot", "mode": "i2v", "seed": 100505, "width": 1280, "height": 704, "fps": 24, "video_duration_s": 5, "gen_time_wall_s": 82.39, "gen_time_server_s": 81.59, "file_size_mb": 4.77, "status": "ok", "output_file": "C:\\ComfyUI_windows_portable\\ComfyUI\\output\\video\\LTX 2.5\\INT8\\imagem_2_5s_81.6s.mp4", "error": "", "rel_file": "INT8/imagem_2_5s_81.6s.mp4"}, {"timestamp": "2026-11-24T18:15:48", "model_id": "W4A8", "model_label": "LTX-2.5 22B Distilled W4A8 (Não Oficial)", "test_id": "warmup_cold", "run_type": "cold_warmup", "mode": "t2v", "seed": 100000, "width": 1280, "height": 704, "fps": 24, "video_duration_s": 5, "gen_time_wall_s": 72.81, "gen_time_server_s": 71.76, "file_size_mb": 5.68, "status": "ok", "output_file": "C:\\ComfyUI_windows_portable\\ComfyUI\\output\\video\\LTX 2.5\\_warmup\\W4A8_warmup_cold_5s_71.8s.mp4", "error": "", "rel_file": "_warmup/W4A8_warmup_cold_5s_71.8s.mp4"}, {"timestamp": "2026-11-24T18:16:50", "model_id": "W4A8", "model_label": "LTX-2.5 22B Distilled W4A8 (Não Oficial)", "test_id": "texto_1", "run_type": "hot", "mode": "t2v", "seed": 100101, "width": 1280, "height": 704, "fps": 24, "video_duration_s": 5, "gen_time_wall_s": 61.72, "gen_time_server_s": 60.97, "file_size_mb": 2.78, "status": "ok", "output_file": "C:\\ComfyUI_windows_portable\\ComfyUI\\output\\video\\LTX 2.5\\W4A8\\texto_1_5s_61.0s.mp4", "error": "", "rel_file": "W4A8/texto_1_5s_61.0s.mp4"}, {"timestamp": "2026-11-24T18:17:54", "model_id": "W4A8", "model_label": "LTX-2.5 22B Distilled W4A8 (Não Oficial)", "test_id": "texto_2", "run_type": "hot", "mode": "t2v", "seed": 100202, "width": 1280, "height": 704, "fps": 24, "video_duration_s": 5, "gen_time_wall_s": 64.23, "gen_time_server_s": 62.7, "file_size_mb": 4.68, "status": "ok", "output_file": "C:\\ComfyUI_windows_portable\\ComfyUI\\output\\video\\LTX 2.5\\W4A8\\texto_2_5s_62.7s.mp4", "error": "", "rel_file": "W4A8/texto_2_5s_62.7s.mp4"}, {"timestamp": "2026-11-24T18:18:54", "model_id": "W4A8", "model_label": "LTX-2.5 22B Distilled W4A8 (Não Oficial)", "test_id": "texto_3", "run_type": "hot", "mode": "t2v", "seed": 100303, "width": 1280, "height": 704, "fps": 24, "video_duration_s": 5, "gen_time_wall_s": 60.41, "gen_time_server_s": 59.42, "file_size_mb": 3.75, "status": "ok", "output_file": "C:\\ComfyUI_windows_portable\\ComfyUI\\output\\video\\LTX 2.5\\W4A8\\texto_3_5s_59.4s.mp4", "error": "", "rel_file": "W4A8/texto_3_5s_59.4s.mp4"}, {"timestamp": "2026-11-24T18:20:09", "model_id": "W4A8", "model_label": "LTX-2.5 22B Distilled W4A8 (Não Oficial)", "test_id": "imagem_1", "run_type": "hot", "mode": "i2v", "seed": 100404, "width": 1280, "height": 704, "fps": 24, "video_duration_s": 5, "gen_time_wall_s": 74.4, "gen_time_server_s": 72.49, "file_size_mb": 2.41, "status": "ok", "output_file": "C:\\ComfyUI_windows_portable\\ComfyUI\\output\\video\\LTX 2.5\\W4A8\\imagem_1_5s_72.5s.mp4", "error": "", "rel_file": "W4A8/imagem_1_5s_72.5s.mp4"}, {"timestamp": "2026-11-24T18:21:21", "model_id": "W4A8", "model_label": "LTX-2.5 22B Distilled W4A8 (Não Oficial)", "test_id": "imagem_2", "run_type": "hot", "mode": "i2v", "seed": 100505, "width": 1280, "height": 704, "fps": 24, "video_duration_s": 5, "gen_time_wall_s": 72.26, "gen_time_server_s": 71.27, "file_size_mb": 4.3, "status": "ok", "output_file": "C:\\ComfyUI_windows_portable\\ComfyUI\\output\\video\\LTX 2.5\\W4A8\\imagem_2_5s_71.3s.mp4", "error": "", "rel_file": "W4A8/imagem_2_5s_71.3s.mp4"}, {"timestamp": "2026-11-24T18:27:11", "model_id": "Q4", "model_label": "LTX-2.5 22B Distilled Q4_K_M GGUF (Unsloth) + TE W4A8", "test_id": "warmup_cold", "run_type": "cold_warmup", "mode": "t2v", "seed": 100000, "width": 1280, "height": 704, "fps": 24, "video_duration_s": 5, "gen_time_wall_s": 345.88, "gen_time_server_s": 344.41, "file_size_mb": 5.69, "status": "ok", "output_file": "C:\\ComfyUI_windows_portable\\ComfyUI\\output\\video\\LTX 2.5\\_warmup\\Q4_warmup_cold_5s_344.4s.mp4", "error": "", "rel_file": "_warmup/Q4_warmup_cold_5s_344.4s.mp4"}, {"timestamp": "2026-11-24T18:37:28", "model_id": "Q4", "model_label": "LTX-2.5 22B Distilled Q4_K_M GGUF (Unsloth) + TE W4A8", "test_id": "texto_1", "run_type": "hot", "mode": "t2v", "seed": 100101, "width": 1280, "height": 704, "fps": 24, "video_duration_s": 5, "gen_time_wall_s": 616.99, "gen_time_server_s": 614.29, "file_size_mb": 2.59, "status": "ok", "output_file": "C:\\ComfyUI_windows_portable\\ComfyUI\\output\\video\\LTX 2.5\\Q4\\texto_1_5s_614.3s.mp4", "error": "", "rel_file": "Q4/texto_1_5s_614.3s.mp4"}, {"timestamp": "2026-11-24T18:43:59", "model_id": "Q4", "model_label": "LTX-2.5 22B Distilled Q4_K_M GGUF (Unsloth) + TE W4A8", "test_id": "texto_2", "run_type": "hot", "mode": "t2v", "seed": 100202, "width": 1280, "height": 704, "fps": 24, "video_duration_s": 5, "gen_time_wall_s": 390.57, "gen_time_server_s": 388.48, "file_size_mb": 4.58, "status": "ok", "output_file": "C:\\ComfyUI_windows_portable\\ComfyUI\\output\\video\\LTX 2.5\\Q4\\texto_2_5s_388.5s.mp4", "error": "", "rel_file": "Q4/texto_2_5s_388.5s.mp4"}, {"timestamp": "2026-11-24T18:56:48", "model_id": "Q4", "model_label": "LTX-2.5 22B Distilled Q4_K_M GGUF (Unsloth) + TE W4A8", "test_id": "texto_3", "run_type": "hot", "mode": "t2v", "seed": 100303, "width": 1280, "height": 704, "fps": 24, "video_duration_s": 5, "gen_time_wall_s": 769.81, "gen_time_server_s": 768.04, "file_size_mb": 4.23, "status": "ok", "output_file": "C:\\ComfyUI_windows_portable\\ComfyUI\\output\\video\\LTX 2.5\\Q4\\texto_3_5s_768.0s.mp4", "error": "", "rel_file": "Q4/texto_3_5s_768.0s.mp4"}, {"timestamp": "2026-11-24T19:06:48", "model_id": "Q4", "model_label": "LTX-2.5 22B Distilled Q4_K_M GGUF (Unsloth) + TE W4A8", "test_id": "imagem_1", "run_type": "hot", "mode": "i2v", "seed": 100404, "width": 1280, "height": 704, "fps": 24, "video_duration_s": 5, "gen_time_wall_s": 599.4, "gen_time_server_s": 594.08, "file_size_mb": 2.42, "status": "ok", "output_file": "C:\\ComfyUI_windows_portable\\ComfyUI\\output\\video\\LTX 2.5\\Q4\\imagem_1_5s_594.1s.mp4", "error": "", "rel_file": "Q4/imagem_1_5s_594.1s.mp4"}, {"timestamp": "2026-11-24T19:13:17", "model_id": "Q4", "model_label": "LTX-2.5 22B Distilled Q4_K_M GGUF (Unsloth) + TE W4A8", "test_id": "imagem_2", "run_type": "hot", "mode": "i2v", "seed": 100505, "width": 1280, "height": 704, "fps": 24, "video_duration_s": 5, "gen_time_wall_s": 389.17, "gen_time_server_s": 386.2, "file_size_mb": 4.15, "status": "ok", "output_file": "C:\\ComfyUI_windows_portable\\ComfyUI\\output\\video\\LTX 2.5\\Q4\\imagem_2_5s_386.2s.mp4", "error": "", "rel_file": "Q4/imagem_2_5s_386.2s.mp4"}, {"timestamp": "2026-11-24T19:15:30", "model_id": "Q2", "model_label": "LTX-2.5 22B Distilled Q2_K GGUF (Unsloth) + TE W4A8", "test_id": "warmup_cold", "run_type": "cold_warmup", "mode": "t2v", "seed": 100000, "width": 1280, "height": 704, "fps": 24, "video_duration_s": 5, "gen_time_wall_s": 127.47, "gen_time_server_s": 125.84, "file_size_mb": 8.74, "status": "ok", "output_file": "C:\\ComfyUI_windows_portable\\ComfyUI\\output\\video\\LTX 2.5\\_warmup\\Q2_warmup_cold_5s_125.8s.mp4", "error": "", "rel_file": "_warmup/Q2_warmup_cold_5s_125.8s.mp4"}, {"timestamp": "2026-11-24T19:17:32", "model_id": "Q2", "model_label": "LTX-2.5 22B Distilled Q2_K GGUF (Unsloth) + TE W4A8", "test_id": "texto_1", "run_type": "hot", "mode": "t2v", "seed": 100101, "width": 1280, "height": 704, "fps": 24, "video_duration_s": 5, "gen_time_wall_s": 121.97, "gen_time_server_s": 119.87, "file_size_mb": 4.53, "status": "ok", "output_file": "C:\\ComfyUI_windows_portable\\ComfyUI\\output\\video\\LTX 2.5\\Q2\\texto_1_5s_119.9s.mp4", "error": "", "rel_file": "Q2/texto_1_5s_119.9s.mp4"}, {"timestamp": "2026-11-24T19:19:25", "model_id": "Q2", "model_label": "LTX-2.5 22B Distilled Q2_K GGUF (Unsloth) + TE W4A8", "test_id": "texto_2", "run_type": "hot", "mode": "t2v", "seed": 100202, "width": 1280, "height": 704, "fps": 24, "video_duration_s": 5, "gen_time_wall_s": 112.65, "gen_time_server_s": 112.16, "file_size_mb": 7.11, "status": "ok", "output_file": "C:\\ComfyUI_windows_portable\\ComfyUI\\output\\video\\LTX 2.5\\Q2\\texto_2_5s_112.2s.mp4", "error": "", "rel_file": "Q2/texto_2_5s_112.2s.mp4"}, {"timestamp": "2026-11-24T19:21:23", "model_id": "Q2", "model_label": "LTX-2.5 22B Distilled Q2_K GGUF (Unsloth) + TE W4A8", "test_id": "texto_3", "run_type": "hot", "mode": "t2v", "seed": 100303, "width": 1280, "height": 704, "fps": 24, "video_duration_s": 5, "gen_time_wall_s": 118.46, "gen_time_server_s": 116.74, "file_size_mb": 6.83, "status": "ok", "output_file": "C:\\ComfyUI_windows_portable\\ComfyUI\\output\\video\\LTX 2.5\\Q2\\texto_3_5s_116.7s.mp4", "error": "", "rel_file": "Q2/texto_3_5s_116.7s.mp4"}, {"timestamp": "2026-11-24T19:23:20", "model_id": "Q2", "model_label": "LTX-2.5 22B Distilled Q2_K GGUF (Unsloth) + TE W4A8", "test_id": "imagem_1", "run_type": "hot", "mode": "i2v", "seed": 100404, "width": 1280, "height": 704, "fps": 24, "video_duration_s": 5, "gen_time_wall_s": 116.62, "gen_time_server_s": 115.59, "file_size_mb": 2.91, "status": "ok", "output_file": "C:\\ComfyUI_windows_portable\\ComfyUI\\output\\video\\LTX 2.5\\Q2\\imagem_1_5s_115.6s.mp4", "error": "", "rel_file": "Q2/imagem_1_5s_115.6s.mp4"}, {"timestamp": "2026-11-24T19:30:31", "model_id": "Q2", "model_label": "LTX-2.5 22B Distilled Q2_K GGUF (Unsloth) + TE W4A8", "test_id": "imagem_2", "run_type": "hot", "mode": "i2v", "seed": 100505, "width": 1280, "height": 704, "fps": 24, "video_duration_s": 5, "gen_time_wall_s": 431.49, "gen_time_server_s": 430.72, "file_size_mb": 9.75, "status": "ok", "output_file": "C:\\ComfyUI_windows_portable\\ComfyUI\\output\\video\\LTX 2.5\\Q2\\imagem_2_5s_430.7s.mp4", "error": "", "rel_file": "Q2/imagem_2_5s_430.7s.mp4"}], "hardware": {"gpu": "NVIDIA GeForce RTX 3080 Ti (12 GB VRAM)", "ram": "32 GB RAM", "os": "Windows 11"}};
+
+const COLORS = {
+  INT8: { hex: "#60a5fa", css: "var(--c-int8)" },
+  W4A8: { hex: "#34d399", css: "var(--c-w4a8)" },
+  Q4:   { hex: "#fb7185", css: "var(--c-q4)" },
+  Q2:   { hex: "#fbbf24", css: "var(--c-q2)" }
+};
+
+function fmtS(v) { return typeof v === "number" ? v.toFixed(1) + "s" : "—"; }
+
+function computeStats() {
+  const stats = {};
+  for (const m of DATA.models) {
+    const rows = DATA.results.filter(r => r.model_id === m.id && r.status === "ok");
+    const cold = rows.find(r => r.run_type === "cold_warmup");
+    const hot = rows.filter(r => r.run_type === "hot");
+    const t2v = hot.filter(r => r.mode === "t2v").map(r => r.gen_time_wall_s);
+    const i2v = hot.filter(r => r.mode === "i2v").map(r => r.gen_time_wall_s);
+    const all = hot.map(r => r.gen_time_wall_s);
+    const avg = arr => arr.length ? arr.reduce((a,b)=>a+b,0)/arr.length : null;
+    stats[m.id] = {
+      cold: cold ? cold.gen_time_wall_s : null,
+      cold_server: cold ? cold.gen_time_server_s : null,
+      t2v_avg: avg(t2v),
+      i2v_avg: avg(i2v),
+      hot_avg: avg(all),
+      hot_sum: all.reduce((a,b)=>a+b,0)
+    };
+  }
+  return stats;
+}
+
+const STATS = computeStats();
+const INT8_AVG = STATS.INT8?.hot_avg || 1;
+
+// Render KPI cards
+function renderKPIs() {
+  const grid = document.getElementById("kpiGrid");
+  const fastestId = Object.entries(STATS).sort((a,b)=>a[1].hot_avg - b[1].hot_avg)[0][0];
+  grid.innerHTML = DATA.models.map(m => {
+    const s = STATS[m.id];
+    const ratio = INT8_AVG / s.hot_avg;
+    const tag = m.id === fastestId ? "⚡ MAIS RÁPIDO" : (m.id === "INT8" ? "BASELINE OFICIAL" : `${ratio.toFixed(2)}x vs INT8`);
+    return `
+      <div class="kpi" style="--kpi-color:${COLORS[m.id].hex}">
+        <div class="kpi-top">
+          <span class="kpi-name">${m.id} <span style="font-weight:400;color:var(--muted);font-size:12px">(${m.transformer_gb} GB)</span></span>
+          <span class="kpi-tag">${tag}</span>
+        </div>
+        <div class="kpi-val" style="color:${COLORS[m.id].hex}">${fmtS(s.hot_avg)}</div>
+        <div class="kpi-sub">
+          Média Hot (5 vídeos) · Cold: <strong>${fmtS(s.cold)}</strong><br/>
+          T2V: ${fmtS(s.t2v_avg)} · I2V: ${fmtS(s.i2v_avg)} · TE: ${m.te.includes("INT8") ? "INT8" : "W4A8"}
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
+// Chart bars
+function renderChart(metric = "hot_avg") {
+  const wrap = document.getElementById("chartBars");
+  const vals = DATA.models.map(m => ({ m, v: STATS[m.id][metric] || 0 }));
+  const maxV = Math.max(...vals.map(x => x.v), 1);
+  wrap.innerHTML = vals.map(({ m, v }) => {
+    const pct = Math.max((v / maxV) * 100, 6);
+    const ratio = (INT8_AVG / (STATS[m.id].hot_avg || 1)).toFixed(2);
+    return `
+      <div class="bar-group">
+        <div class="bar-label" style="color:${COLORS[m.id].hex}">${m.id}</div>
+        <div class="bar-track">
+          <div class="bar-fill" style="width:${pct}%; background:${COLORS[m.id].hex}">
+            ${m.format} (${m.transformer_gb} GB)
+          </div>
+        </div>
+        <div class="bar-num">${fmtS(v)}</div>
+      </div>
+    `;
+  }).join("");
+}
+
+document.getElementById("metricTabs").addEventListener("click", e => {
+  const btn = e.target.closest("button[data-metric]");
+  if (!btn) return;
+  document.querySelectorAll("#metricTabs .tab-btn").forEach(b => b.classList.remove("active"));
+  btn.classList.add("active");
+  renderChart(btn.dataset.metric);
+});
+
+// Tables
+function renderTables() {
+  const sumEl = document.getElementById("summaryTable");
+  const fastestHot = Math.min(...DATA.models.map(m => STATS[m.id].hot_avg));
+  const slowestHot = Math.max(...DATA.models.map(m => STATS[m.id].hot_avg));
+  sumEl.innerHTML = `
+    <table>
+      <thead>
+        <tr>
+          <th>Modelo</th><th>Formato / Text Encoder</th><th>Tamanho</th>
+          <th>Warmup Cold</th><th>Média Hot T2V</th><th>Média Hot I2V</th>
+          <th>Média Geral Hot</th><th>Total 5 Hot</th><th>Speedup vs INT8</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${DATA.models.map(m => {
+          const s = STATS[m.id];
+          const cls = s.hot_avg === fastestHot ? "best" : (s.hot_avg === slowestHot ? "slow" : "");
+          return `
+            <tr>
+              <td><strong style="color:${COLORS[m.id].hex}">${m.id}</strong></td>
+              <td>${m.format} + ${m.te.includes("INT8") ? "TE INT8" : "TE W4A8"}</td>
+              <td>${m.transformer_gb} GB</td>
+              <td title="Server: ${fmtS(s.cold_server)}">${fmtS(s.cold)}</td>
+              <td>${fmtS(s.t2v_avg)}</td>
+              <td>${fmtS(s.i2v_avg)}</td>
+              <td class="${cls}">${fmtS(s.hot_avg)}</td>
+              <td>${fmtS(s.hot_sum)}</td>
+              <td class="${cls}">${(INT8_AVG / s.hot_avg).toFixed(2)}x</td>
+            </tr>
+          `;
+        }).join("")}
+      </tbody>
+    </table>
+  `;
+
+  const detEl = document.getElementById("detailTable");
+  detEl.innerHTML = `
+    <table>
+      <thead>
+        <tr>
+          <th>Modelo</th><th>Warmup (Cold)</th>
+          ${DATA.tests.map(t => `<th>${t.id} (${t.mode.toUpperCase()})</th>`).join("")}
+        </tr>
+      </thead>
+      <tbody>
+        ${DATA.models.map(m => {
+          const byTest = Object.fromEntries(
+            DATA.results.filter(r => r.model_id === m.id).map(r => [r.test_id, r])
+          );
+          return `
+            <tr>
+              <td><strong style="color:${COLORS[m.id].hex}">${m.id}</strong></td>
+              <td title="Server: ${fmtS(byTest.warmup_cold?.gen_time_server_s)}">${fmtS(byTest.warmup_cold?.gen_time_wall_s)}</td>
+              ${DATA.tests.map(t => {
+                const r = byTest[t.id];
+                return `<td title="Server: ${fmtS(r?.gen_time_server_s)} · ${r?.file_size_mb || 0} MB">${fmtS(r?.gen_time_wall_s)}</td>`;
+              }).join("")}
+            </tr>
+          `;
+        }).join("")}
+      </tbody>
+    </table>
+  `;
+}
+
+// Interactive video comparator
+let currentTestId = DATA.tests[0].id;
+let activeAudioModel = "W4A8";
+let isLooping = true;
+
+function getVideos() {
+  return Array.from(document.querySelectorAll("#videoGrid video"));
+}
+
+function renderTabs() {
+  const el = document.getElementById("testTabs");
+  el.innerHTML = DATA.tests.map(t => `
+    <button class="tab-btn ${t.id === currentTestId ? "active" : ""}" data-test="${t.id}">
+      <span class="tab-mode ${t.mode}">${t.mode}</span>${t.title}
+    </button>
+  `).join("");
+}
+
+document.getElementById("testTabs").addEventListener("click", e => {
+  const btn = e.target.closest("button[data-test]");
+  if (!btn) return;
+  currentTestId = btn.dataset.test;
+  renderTabs();
+  renderTestView();
+});
+
+function renderTestView() {
+  const test = DATA.tests.find(t => t.id === currentTestId);
+  const pBox = document.getElementById("promptBox");
+  const imgHtml = test.rel_ref_image
+    ? `<img src="${encodeURI(test.rel_ref_image)}" class="ref-thumb" alt="Imagem de referência Qwen 2.1" onclick="openLightbox(this.src)" title="Clique para ampliar" />`
+    : "";
+  pBox.innerHTML = `
+    <div class="prompt-panel ${test.rel_ref_image ? "with-img" : ""}">
+      ${imgHtml}
+      <div>
+        <div class="prompt-meta">
+          <strong>${test.title}</strong>
+          <span>· Seed: <code>${test.seed}</code></span>
+          <span>· Foco: ${test.focus}</span>
+          <button class="copy-btn" onclick="copyPrompt()">📋 Copiar Prompt</button>
+        </div>
+        <p class="prompt-text">${test.prompt}</p>
+      </div>
+    </div>
+  `;
+
+  const grid = document.getElementById("videoGrid");
+  const rows = DATA.models.map(m => ({
+    m,
+    r: DATA.results.find(x => x.model_id === m.id && x.test_id === currentTestId)
+  }));
+  const int8Time = rows.find(x => x.m.id === "INT8")?.r?.gen_time_wall_s || 1;
+
+  grid.innerHTML = rows.map(({ m, r }) => {
+    const isUnmuted = activeAudioModel === m.id;
+    const rel = r ? encodeURI(r.rel_file) : "";
+    const speedRatio = r ? (int8Time / r.gen_time_wall_s).toFixed(2) + "x" : "—";
+    return `
+      <div class="v-card">
+        <div class="v-head">
+          <div class="v-title">
+            <span class="dot" style="background:${COLORS[m.id].hex}"></span>
+            <span>${m.id}</span>
+            <span style="font-weight:400;color:var(--muted);font-size:12px">${m.format}</span>
+          </div>
+          <div class="v-stats">
+            <span class="time-chip" style="border-left:3px solid ${COLORS[m.id].hex}">${fmtS(r?.gen_time_wall_s)}</span>
+            <span>${speedRatio}</span>
+          </div>
+        </div>
+        <div class="v-wrap">
+          <video data-model="${m.id}" src="${rel}" playsinline preload="metadata" ${isLooping ? "loop" : ""} ${isUnmuted ? "" : "muted"} controls></video>
+        </div>
+        <div class="v-foot">
+          <button class="audio-btn ${isUnmuted ? "unmuted" : ""}" data-audio="${m.id}">
+            ${isUnmuted ? "🔊 Áudio Ativo" : "🔇 Ouvir este"}
+          </button>
+          <span>${r ? r.file_size_mb + " MB · Server: " + fmtS(r.gen_time_server_s) : "—"}</span>
+          <a class="v-link" href="${rel}" download>⬇ Baixar MP4</a>
+        </div>
+      </div>
+    `;
+  }).join("");
+
+  bindVideoEvents();
+}
+
+function bindVideoEvents() {
+  const vids = getVideos();
+  const scrubber = document.getElementById("syncScrubber");
+  const readout = document.getElementById("timeReadout");
+
+  if (vids[0]) {
+    vids[0].addEventListener("loadedmetadata", () => {
+      if (vids[0].duration && isFinite(vids[0].duration)) {
+        scrubber.max = vids[0].duration.toFixed(2);
+        readout.textContent = `0.00s / ${vids[0].duration.toFixed(2)}s`;
+      }
+    });
+    vids[0].addEventListener("timeupdate", () => {
+      scrubber.value = vids[0].currentTime;
+      const dur = vids[0].duration && isFinite(vids[0].duration) ? vids[0].duration : 5;
+      readout.textContent = `${vids[0].currentTime.toFixed(2)}s / ${dur.toFixed(2)}s`;
+    });
+  }
+
+  document.querySelectorAll("#videoGrid .audio-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      activeAudioModel = btn.dataset.audio;
+      getVideos().forEach(v => { v.muted = (v.dataset.model !== activeAudioModel); });
+      document.querySelectorAll("#videoGrid .audio-btn").forEach(b => {
+        const on = b.dataset.audio === activeAudioModel;
+        b.classList.toggle("unmuted", on);
+        b.textContent = on ? "🔊 Áudio Ativo" : "🔇 Ouvir este";
+      });
+    });
+  });
+}
+
+document.getElementById("playAllBtn").addEventListener("click", () => {
+  const vids = getVideos();
+  const t = vids[0] ? vids[0].currentTime : 0;
+  vids.forEach(v => {
+    if (Math.abs(v.currentTime - t) > 0.15) v.currentTime = t;
+    v.play().catch(()=>{});
+  });
+});
+
+document.getElementById("pauseAllBtn").addEventListener("click", () => {
+  getVideos().forEach(v => v.pause());
+});
+
+document.getElementById("restartAllBtn").addEventListener("click", () => {
+  getVideos().forEach(v => { v.currentTime = 0; v.play().catch(()=>{}); });
+});
+
+document.getElementById("loopBtn").addEventListener("click", e => {
+  isLooping = !isLooping;
+  e.target.textContent = `🔁 Loop: ${isLooping ? "ON" : "OFF"}`;
+  getVideos().forEach(v => { v.loop = isLooping; });
+});
+
+document.getElementById("syncScrubber").addEventListener("input", e => {
+  const t = parseFloat(e.target.value);
+  getVideos().forEach(v => { v.currentTime = t; });
+  const dur = parseFloat(e.target.max) || 5;
+  document.getElementById("timeReadout").textContent = `${t.toFixed(2)}s / ${dur.toFixed(2)}s`;
+});
+
+function renderWarmups() {
+  const grid = document.getElementById("warmupGrid");
+  grid.innerHTML = DATA.models.map(m => {
+    const r = DATA.results.find(x => x.model_id === m.id && x.run_type === "cold_warmup");
+    const rel = r ? encodeURI(r.rel_file) : "";
+    return `
+      <div class="v-card">
+        <div class="v-head">
+          <div class="v-title">
+            <span class="dot" style="background:${COLORS[m.id].hex}"></span>
+            <span>${m.id} — Cold Warmup</span>
+          </div>
+          <span class="time-chip">${fmtS(r?.gen_time_wall_s)}</span>
+        </div>
+        <div class="v-wrap">
+          <video src="${rel}" playsinline preload="metadata" muted controls></video>
+        </div>
+        <div class="v-foot">
+          <span>Seed ${DATA.warmup.seed} · ${r?.file_size_mb || 0} MB</span>
+          <a class="v-link" href="${rel}" download>⬇ Baixar MP4</a>
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
+window.copyPrompt = function() {
+  const test = DATA.tests.find(t => t.id === currentTestId);
+  if (!test) return;
+  navigator.clipboard?.writeText(test.prompt);
+  const btn = document.querySelector(".copy-btn");
+  if (btn) { btn.textContent = "✓ Copiado!"; setTimeout(() => btn.textContent = "📋 Copiar Prompt", 1600); }
+};
+
+window.openLightbox = function(src) {
+  document.getElementById("lightboxImg").src = src;
+  document.getElementById("lightbox").classList.add("open");
+};
+document.getElementById("lightbox").addEventListener("click", () => {
+  document.getElementById("lightbox").classList.remove("open");
+});
+
+renderKPIs();
+renderChart("hot_avg");
+renderTables();
+renderTabs();
+renderTestView();
+renderWarmups();
+</script>
+</body>
+</html>
